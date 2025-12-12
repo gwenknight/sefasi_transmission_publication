@@ -6,6 +6,7 @@ rm(list = ls())
 library(tidyverse)
 library(patchwork)
 library(here)
+library(tidytext)
 setwd(here())
 theme_set(theme_bw())
 # initial values
@@ -96,77 +97,111 @@ fits_av <- best %>% group_by(year, ctry, name) %>%
   filter(year == 2022, name == "H") %>%
   rename(country = ctry)
 
-g1 <- ggplot(gp_baseline) + 
-  geom_rect(aes(ymax = maxval, ymin = minval, xmin = xmin, xmax = xmax, fill = name)) + 
-  theme(axis.text = element_text(size=12),
-        axis.title.y=element_blank(), legend.position = 'bottom',
-        legend.title = element_blank()) +
-  scale_fill_manual(breaks =c("beta_HH", "beta_AA", "beta_EE", "beta_AH", "beta_HA", 
-                              "beta_EH", "beta_EA", "beta_AE", "beta_HE", 
-                              "mu_H", "mu_A", "mu_E",
-                              "LAMBDA_H", "LAMBDA_A", "LAMBDA_E"),
-                    values = c("red","#9E0142","#D53E4F","#F46D43","#FDAE61","gold","#FEE08B","#FFFFBF","#E6F598",  
-                               "#3288BD","#5E4FA2","mediumblue",
-                               "#ABDDA4","#66C2A5","lightgreen"),
-                    labels = c("beta_HH"= expression(beta[HH]), "beta_AA"= expression(beta[AA]), 
-                               "beta_EE"= expression(beta[EE]), "beta_AH"= expression(beta[AH]), 
-                               "beta_HA"= expression(beta[HA]), "beta_EH"= expression(beta[EH]), 
-                               "beta_EA"= expression(beta[EA]), "beta_AE"= expression(beta[AE]), 
-                               "beta_HE"= expression(beta[HE]), 
-                               "mu_H"= expression(mu[H]), "mu_A"= expression(mu[A]), "mu_E"= expression(mu[E]),
-                    "LAMBDA_H" = expression(lambda[H]),
-                    "LAMBDA_A"= expression(lambda[A]), "LAMBDA_E"= expression(lambda[E]))) + 
-  geom_point(data = fits_av, aes(x=0, y = mean)) + 
-  geom_errorbar(data = fits_av, aes(x = 0, ymin = min025, ymax = max975)) + 
-  facet_wrap( ~ country) + 
-  scale_x_continuous("", labels = NULL) +
-  scale_y_continuous("") + 
-  coord_flip() 
+# Intervention impact 
+# 1) set the "master" parameter order + expression labels (used for axis + legend)
+param_levels <- c(
+  "beta_HH","beta_AA","beta_EE","beta_AH","beta_HA",
+  "beta_EH","beta_EA","beta_AE","beta_HE",
+  "mu_H","mu_A","mu_E",
+  "LAMBDA_H","LAMBDA_A","LAMBDA_E"
+)
 
+param_labels <- c(
+  "beta_HH"  = expression(beta[HH]),
+  "beta_AA"  = expression(beta[AA]),
+  "beta_EE"  = expression(beta[EE]),
+  "beta_AH"  = expression(beta[AH]),
+  "beta_HA"  = expression(beta[HA]),
+  "beta_EH"  = expression(beta[EH]),
+  "beta_EA"  = expression(beta[EA]),
+  "beta_AE"  = expression(beta[AE]),
+  "beta_HE"  = expression(beta[HE]),
+  "mu_H"     = expression(mu[H]),
+  "mu_A"     = expression(mu[A]),
+  "mu_E"     = expression(mu[E]),
+  "LAMBDA_H" = expression(lambda[H]),
+  "LAMBDA_A" = expression(lambda[A]),
+  "LAMBDA_E" = expression(lambda[E])
+)
+
+# function to strip out country labels and map expressions
+lab_fun <- function(x) {
+  base <- tidytext::reorder_func(x)          # strips the "___country" bit
+  out  <- param_labels[base]                # map to expressions
+  out[is.na(out)] <- base[is.na(out)]       # fallback if anything unmatched
+  out
+}
+
+# New format for plot for Figure 6
+gp_plot1 <- gp_baseline %>%
+  mutate(
+    name  = factor(name, levels = param_levels),
+    mid   = (minval + maxval) / 2,
+    name_w = reorder_within(name, width, country)  # adds suffix internally
+  )
+
+gp_plot2 <- gp_farm %>%
+  mutate(
+    name  = factor(name, levels = param_levels),
+    mid   = (minval + maxval) / 2,
+    name_w = reorder_within(name, width, country)  # adds suffix internally
+  )
+
+
+g1 <- ggplot(gp_plot1) +
+  geom_tile(
+    aes(x = name_w, y = mid, height = maxval - minval, fill = name),
+    width = 0.9
+  ) +
+  facet_wrap(~country, scales = "free_y") +
+  geom_point(data = fits_av, aes(x=0, y = mean)) +
+  geom_errorbar(data = fits_av, aes(x = 0, ymin = min025, ymax = max975)) +
+  coord_flip() +
+  scale_x_reordered(labels = lab_fun) +     # <-- this is the key change
+  scale_fill_manual(
+    breaks = param_levels,
+    values = c("red","#9E0142","#D53E4F","#F46D43","#FDAE61","gold","#FEE08B","#FFFFBF","#E6F598",
+               "#3288BD","#5E4FA2","mediumblue",
+               "#ABDDA4","#66C2A5","lightgreen"),
+    labels = param_labels
+  ) +
+  scale_y_continuous("") +
+  theme(
+    axis.text = element_text(size = 12),
+    axis.title.y = element_blank(),
+    legend.position = "bottom",
+    legend.title = element_blank()
+  )
 ggsave("plots/one_way_baseline_sensitivity.jpeg", width = 15)
 
 
 
 
-# Intervention impact 
-intervention_names[24] # AMU in animals for SEFASI
-gp_farm <- gp %>% filter(interven == 24) %>% # H0 same for all interventions
-  select(country, name, limit, percH, interven) %>% 
-  pivot_wider(names_from = limit, values_from = percH) %>%
-  mutate(width = abs(maxval - minval)) %>%
-  group_by(country) %>%
-  arrange(country, width) %>%
-  ungroup() %>%
-  mutate(para_number = rep(seq(1,15,1),3)) %>%
-  mutate(xmin = para_number - widthval/2,
-         xmax = para_number + widthval/2)
-
-g2 <- ggplot(gp_farm) + geom_rect(aes(ymax = maxval, ymin = minval, xmin = xmin, xmax = xmax, fill = name)) + 
-  theme(axis.text = element_text(size=12),
-        axis.title.y=element_blank(), legend.position = 'bottom',
-        legend.title = element_blank()) +
-  facet_wrap( ~ country, scales = "free") +
-  scale_fill_manual(breaks =c("beta_HH", "beta_AA", "beta_EE", "beta_AH", "beta_HA", 
-                              "beta_EH", "beta_EA", "beta_AE", "beta_HE", 
-                              "mu_H", "mu_A", "mu_E",
-                              "LAMBDA_H", "LAMBDA_A", "LAMBDA_E"),
-                    values = c("red","#9E0142","#D53E4F","#F46D43","#FDAE61","gold","#FEE08B","#FFFFBF","#E6F598",  
-                               "#3288BD","#5E4FA2","mediumblue",
-                               "#ABDDA4","#66C2A5","lightgreen"),
-                    labels = c("beta_HH"= expression(beta[HH]), "beta_AA"= expression(beta[AA]), 
-                               "beta_EE"= expression(beta[EE]), "beta_AH"= expression(beta[AH]), 
-                               "beta_HA"= expression(beta[HA]), "beta_EH"= expression(beta[EH]), 
-                               "beta_EA"= expression(beta[EA]), "beta_AE"= expression(beta[AE]), 
-                               "beta_HE"= expression(beta[HE]), 
-                               "mu_H"= expression(mu[H]), "mu_A"= expression(mu[A]), "mu_E"= expression(mu[E]),
-                    "LAMBDA_H" = expression(lambda[H]),
-                    "LAMBDA_A"= expression(lambda[A]), "LAMBDA_E"= expression(lambda[E]))) + 
+g2 <- ggplot(gp_plot2) +
+  geom_tile(
+    aes(x = name_w, y = mid, height = maxval - minval, fill = name),
+    width = 0.9
+  ) +
+  facet_wrap(~country, scales = "free_y") +
   geom_point(data = interv_rel_5yr_24, aes(x=0, y = mean)) + 
   geom_errorbar(data = interv_rel_5yr_24, aes(x = 0, ymin = min025, ymax = max975)) + 
-  facet_wrap( ~ country) +
-  coord_flip() + 
-  scale_x_continuous("", labels = NULL) +
-  scale_y_continuous("")
+  coord_flip() +
+  scale_x_reordered(labels = lab_fun) +     # <-- this is the key change
+  scale_fill_manual(
+    breaks = param_levels,
+    values = c("red","#9E0142","#D53E4F","#F46D43","#FDAE61","gold","#FEE08B","#FFFFBF","#E6F598",
+               "#3288BD","#5E4FA2","mediumblue",
+               "#ABDDA4","#66C2A5","lightgreen"),
+    labels = param_labels
+  ) +
+  scale_y_continuous("") +
+  theme(
+    axis.text = element_text(size = 12),
+    axis.title.y = element_blank(),
+    legend.position = "bottom",
+    legend.title = element_blank()
+  ) 
+
 ggsave("plots/one_way_farmint_sensitivity.jpeg", width = 15)
 
 g1 / g2 + plot_layout(guides = "collect") + plot_annotation(tag_levels = 'A') & theme(legend.position = 'bottom')
