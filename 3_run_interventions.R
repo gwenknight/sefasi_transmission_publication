@@ -460,7 +460,7 @@ ggplot(table_res %>% filter(interven%in% c(seq(12,20,1),24)),
   scale_y_continuous("Percentage reduction", lim = c(0,100)) + 
   theme(legend.position="bottom") + 
   coord_flip() 
-ggsave("plots/new_fig5.jpeg", height = 15)
+ggsave("plots/new_fig5.jpeg", height = 10, width = 7)
 
 
 
